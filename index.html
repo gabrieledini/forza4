@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#123c3a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Forza 4">
+<title>Forza 4</title>
+<style>
+:root{--bg:#123c3a;--bg2:#0b2927;--board:#f1dfbd;--edge:#c9a970;--p1:#ff6b4a;--p1d:#c23f22;--p2:#7b6cf0;--p2d:#4b3cc0;--txt:#fbf4e4;--mut:#a9c9c3;--panel:#1c4f4c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:radial-gradient(circle at 50% 20%,#1b5552,var(--bg) 45%,var(--bg2));color:var(--txt);font-family:ui-rounded,"SF Pro Rounded",Nunito,system-ui,sans-serif;
+ min-height:100dvh;display:flex;justify-content:center;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+main{width:min(100%,520px,calc((100dvh - 290px)*7/6 + 32px));min-width:min(100%,300px);padding:calc(12px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;justify-content:center}
+header{display:flex;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:26px;font-weight:800}
+button,select{font:inherit;color:inherit;border:0;border-radius:12px;background:var(--panel);min-height:44px;padding:0 14px;font-weight:700;cursor:pointer}
+select{width:100%;font-size:16px}
+option{color:#111;background:#fff}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid #ffe08a;outline-offset:2px}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pl{background:var(--panel);border-radius:14px;padding:8px 12px;display:flex;align-items:center;gap:10px;border:3px solid transparent;transition:border-color .2s}
+.pl.on{border-color:#ffe08a}
+.pl b{margin-left:auto;font-size:24px;font-variant-numeric:tabular-nums}
+.pl .disc{position:static;width:28px;flex:none;font-size:15px}
+#msg{text-align:center;font-size:19px;font-weight:800;min-height:26px}
+#board{position:relative;width:100%;aspect-ratio:7/6;border-radius:18px;background:#082120;box-shadow:0 8px 0 var(--edge),0 18px 30px #0007;overflow:hidden}
+#discs,#front,#cols{position:absolute;inset:0}
+#front{background:var(--board);pointer-events:none;
+ -webkit-mask:radial-gradient(circle closest-side,#0000 80%,#000 82%) 0 0/calc(100%/7) calc(100%/6);
+ mask:radial-gradient(circle closest-side,#0000 80%,#000 82%) 0 0/calc(100%/7) calc(100%/6)}
+#cols{display:grid;grid-template-columns:repeat(7,1fr)}
+#cols button{background:none;border-radius:0;min-height:0;padding:0}
+#cols button:focus-visible{outline-offset:-4px;outline-color:#a4400f}
+@media(hover:hover){#cols button:not(:disabled):hover{background:#0b292722}}
+.cell{position:absolute;width:calc(100%/7);height:calc(100%/6);display:grid;place-items:center}
+.disc{width:88%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:min(6vw,30px);line-height:1}
+.d1{background:var(--p1);box-shadow:inset 0 0 0 .22em var(--p1d)}
+.d2{background:var(--p2);box-shadow:inset 0 0 0 .22em var(--p2d)}
+.disc svg{width:46%;fill:#fff}
+.last .disc svg{fill:#ffe08a}
+.win{z-index:1}
+.win .disc{background-color:#ffe08a;animation:pulse .7s ease-in-out infinite alternate}
+.win .disc svg{fill:#3a2a00}
+.dim{opacity:.45}
+@keyframes pulse{to{transform:scale(.86)}}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.row+.row{margin-top:0}
+#new{background:#ffe08a;color:#3a2a00}
+@media(prefers-reduced-motion:reduce){.win .disc{animation:none}}
+</style>
+</head>
+<body>
+<main>
+ <header><h1>Forza 4</h1><button id="snd" aria-pressed="true">Audio: sì</button></header>
+ <div class="score">
+  <div class="pl" id="s1"><span class="disc d1"></span><span id="n1"></span><b id="v1">0</b></div>
+  <div class="pl" id="s2"><span class="disc d2"></span><span id="n2"></span><b id="v2">0</b></div>
+ </div>
+ <div id="msg" role="status" aria-live="polite"></div>
+ <div id="board"><div id="discs"></div><div id="front"></div><div id="cols"></div></div>
+ <div class="row"><button id="undo">Annulla mossa</button><button id="new">Nuova partita</button></div>
+ <select id="mode" aria-label="Modalità di gioco">
+  <option value="1">Computer: facile</option>
+  <option value="2">Computer: medio</option>
+  <option value="3">Computer: difficile</option>
+  <option value="0">Due giocatori</option>
+ </select>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const W=7,H=6,ORDER=[3,2,4,1,5,0,6];
+const ICON={1:'<svg viewBox="0 0 24 24"><path d="M12 1.5l3.2 6.9 7.5.9-5.6 5.1 1.5 7.4L12 18.100l-6.600 3.700 1.500-7.400L1.300 9.300l7.500-.900z"/></svg>',
+ 2:'<svg viewBox="0 0 24 24"><path d="M15 2a10 10 0 1 0 7 15.500A9 9 0 0 1 15 2z"/></svg>'};
+document.querySelector('#s1 .disc').innerHTML=ICON[1];
+document.querySelector('#s2 .disc').innerHTML=ICON[2];
+
+/* ---------- Regole ---------- */
+// cella = riga*7+colonna, riga 0 in basso
+const LINES=[],THRU=Array.from({length:42},()=>[]);
+for(let r=0;r<H;r++)for(let c=0;c<W;c++)for(const [dr,dc] of [[0,1],[1,0],[1,1],[1,-1]]){
+  const er=r+3*dr,ec=c+3*dc;
+  if(er>=H||ec<0||ec>=W)continue;
+  const l=[0,1,2,3].map(k=>(r+k*dr)*W+c+k*dc);
+  LINES.push(l);l.forEach(i=>THRU[i].push(l));
+}
+const b=new Int8Array(42),h=new Int8Array(7);
+const put=(c,p)=>{const i=h[c]++*W+c;b[i]=p;return i};
+const take=c=>{b[--h[c]*W+c]=0};
+const winsAt=(i,p)=>THRU[i].some(l=>b[l[0]]===p&&b[l[1]]===p&&b[l[2]]===p&&b[l[3]]===p);
+const free=()=>ORDER.filter(c=>h[c]<H);
+
+/* ---------- Computer ---------- */
+const VAL=[0,1,6,30,0];
+let deadline=0,nodes=0;
+function evaluate(p){
+  let s=0;
+  for(const l of LINES){
+    let a=0,o=0;
+    for(let k=0;k<4;k++){const v=b[l[k]];if(v===p)a++;else if(v)o++}
+    if(!o)s+=VAL[a];else if(!a)s-=VAL[o];
+  }
+  return s;
+}
+function search(p,depth,al,be,ply,cnt){
+  if((++nodes&1023)===0&&performance.now()>deadline)throw 0;
+  if(cnt===42)return 0;
+  if(!depth)return evaluate(p);
+  for(const c of ORDER)if(h[c]<H){const i=put(c,p),w=winsAt(i,p);take(c);if(w)return 10000-ply}
+  let best=-1e9;
+  for(const c of ORDER){
+    if(h[c]>=H)continue;
+    put(c,p);
+    let v;
+    try{v=-search(3-p,depth-1,-be,-al,ply+1,cnt+1)}finally{take(c)}
+    if(v>best)best=v;
+    if(v>al)al=v;
+    if(al>=be)break;
+  }
+  return best;
+}
+function rootSearch(p,depth,moves,cnt){
+  const out=[];
+  for(const c of moves){
+    const i=put(c,p);
+    let v;
+    try{v=winsAt(i,p)?10000:-search(3-p,depth-1,-1e9,1e9,1,cnt+1)}finally{take(c)}
+    out.push({c,v});
+  }
+  return out.sort((x,y)=>y.v-x.v);
+}
+function cpuMove(level,p){
+  const moves=free(),cnt=hist.length;
+  const winner=q=>moves.find(c=>{const i=put(c,q),w=winsAt(i,q);take(c);return w});
+  const w=winner(p);if(w!==undefined)return w;
+  const d=winner(3-p);
+  if(level===1){
+    if(d!==undefined&&Math.random()<.65)return d;
+    return moves[Math.floor(Math.random()*moves.length)];
+  }
+  if(d!==undefined)return d;
+  if(cnt===0)return 3;
+  if(level===2){
+    deadline=Infinity;
+    const r=rootSearch(p,3,moves,cnt),top=r.filter(x=>x.v>=r[0].v-3);
+    return top[Math.floor(Math.random()*top.length)].c;
+  }
+  deadline=performance.now()+700;
+  let order=moves,best=moves[0];
+  try{
+    for(let dep=2;dep<=42-cnt;dep++){
+      const r=rootSearch(p,dep,order,cnt);
+      best=r[0].c;order=r.map(x=>x.c);
+      if(Math.abs(r[0].v)>9000)break;
+    }
+  }catch(e){if(e!==0)throw e}
+  return best;
+}
+
+/* ---------- Partita ---------- */
+const store={get(){try{return JSON.parse(localStorage.getItem('forza4'))||{}}catch(e){return{}}},
+ set(v){try{localStorage.setItem('forza4',JSON.stringify(v))}catch(e){}}};
+const saved=store.get();
+let mode=[0,1,2,3].includes(saved.mode)?saved.mode:2,sound=saved.sound!==false,scores=saved.scores||{};
+let hist=[],turn=1,starter=1,over=false,busy=false,game=0;
+const sc=()=>scores[mode]||(scores[mode]=[0,0]);
+const save=()=>store.set({mode,sound,scores});
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+for(let c=0;c<W;c++){
+  const x=document.createElement('button');
+  x.onclick=()=>human(c);$('cols').append(x);
+}
+function ui(text){
+  const cpu=mode>0;
+  $('n1').textContent=cpu?'Tu':'Stella';
+  $('n2').textContent=cpu?'Computer':'Luna';
+  $('v1').textContent=sc()[0];$('v2').textContent=sc()[1];
+  $('s1').classList.toggle('on',!over&&turn===1);
+  $('s2').classList.toggle('on',!over&&turn===2);
+  $('msg').textContent=text||(cpu?(turn===1?'Tocca a te':'Il computer pensa…'):'Tocca a '+(turn===1?'Stella':'Luna'));
+  const lock=over||busy||(cpu&&turn===2);
+  [...$('cols').children].forEach((x,c)=>{
+    x.disabled=lock||h[c]>=H;
+    x.setAttribute('aria-label',`Colonna ${c+1}, ${H-h[c]} posti liberi`);
+  });
+  $('undo').disabled=lock||hist.length<(cpu?2:1);
+  $('snd').textContent='Audio: '+(sound?'sì':'no');
+  $('snd').setAttribute('aria-pressed',sound);
+  $('mode').value=mode;
+}
+function mark(){
+  document.querySelectorAll('.last').forEach(e=>e.classList.remove('last'));
+  const l=hist.at(-1);if(l)l.el.classList.add('last');
+}
+function human(c){
+  if(over||busy||h[c]>=H||(mode>0&&turn===2))return;
+  play(c);
+}
+async function play(c){
+  const g=game,p=turn,i=put(c,p),row=Math.floor(i/W);
+  const el=document.createElement('div');
+  el.className='cell';
+  el.style.left=c*100/W+'%';el.style.bottom=row*100/H+'%';
+  el.innerHTML=`<div class="disc d${p}">${ICON[p]}</div>`;
+  $('discs').append(el);
+  hist.push({c,el,p});busy=true;mark();ui();
+  const n=H-row;
+  if(!calm&&el.animate){
+    const t=130+90*Math.sqrt(n)*1.6;
+    const a=el.animate([
+      {transform:`translateY(${-n*100}%)`,easing:'cubic-bezier(.5,0,.9,.6)'},
+      {transform:'none',offset:.72,easing:'ease-out'},
+      {transform:'translateY(-14%)',offset:.86,easing:'ease-in'},
+      {transform:'none'}],{duration:t});
+    setTimeout(()=>{if(g===game)beep(p===1?230:180,.07)},t*.72);
+    await new Promise(r=>setTimeout(r,t));
+  }else beep(p===1?230:180,.07);
+  if(g!==game)return;
+  busy=false;
+  if(winsAt(i,p)){
+    over=true;sc()[p-1]++;save();
+    const cells=new Set(THRU[i].filter(l=>l.every(k=>b[k]===p)).flat());
+    hist.forEach(m=>{
+      const idx=Math.round(parseFloat(m.el.style.bottom)*H/100)*W+m.c;
+      m.el.classList.add(cells.has(idx)?'win':'dim');
+    });
+    const lose=mode>0&&p===2;
+    (lose?[330,262,196]:[392,523,659,784]).forEach((f,k)=>setTimeout(()=>{if(g===game)beep(f,.16)},k*120));
+    ui(mode>0?(lose?'Ha vinto il computer':'Hai vinto!'):`Vince ${p===1?'Stella':'Luna'}!`);
+    return;
+  }
+  if(hist.length===42){over=true;ui('Pareggio');return}
+  turn=3-p;ui();cpuTurn();
+}
+function cpuTurn(){
+  if(!mode||turn!==2||over)return;
+  const g=game;
+  setTimeout(()=>{if(g===game)play(cpuMove(mode,2))},mode===3?120:450);
+}
+function reset(first){
+  game++;b.fill(0);h.fill(0);hist=[];over=busy=false;
+  $('discs').textContent='';
+  turn=starter=first;ui();cpuTurn();
+}
+$('new').onclick=()=>reset(hist.length?3-starter:starter);
+$('undo').onclick=()=>{
+  if($('undo').disabled)return;
+  for(let k=mode>0?2:1;k--;){const m=hist.pop();take(m.c);m.el.remove();turn=m.p}
+  mark();ui();
+};
+$('mode').onchange=e=>{mode=+e.target.value;save();reset(1)};
+$('snd').onclick=()=>{sound=!sound;save();$('snd').textContent='Audio: '+(sound?'sì':'no');$('snd').setAttribute('aria-pressed',sound);beep(440,.08)};
+addEventListener('keydown',e=>{if(e.key>='1'&&e.key<='7'&&e.target.tagName!=='SELECT')human(e.key-1)});
+
+/* ---------- Suoni ---------- */
+let ac;
+function beep(f,d){
+  if(!sound)return;
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+    if(ac.state==='suspended')ac.resume();
+    const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
+    o.type='triangle';o.frequency.value=f;
+    g.gain.setValueAtTime(.22,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
+    o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d);
+  }catch(e){}
+}
+
+/* ---------- Icona e installazione (solo da http/https) ---------- */
+(function(){
+  if(!location.protocol.startsWith('http'))return;
+  try{
+    const icon=s=>{
+      const k=document.createElement('canvas');k.width=k.height=s;
+      const x=k.getContext('2d');
+      x.fillStyle='#123c3a';x.fillRect(0,0,s,s);
+      [['#ff6b4a',.33,.33],['#7b6cf0',.67,.33],['#7b6cf0',.33,.67],['#ff6b4a',.67,.67]].forEach(([f,a,q])=>{
+        x.fillStyle=f;x.beginPath();x.arc(a*s,q*s,.14*s,0,7);x.fill()});
+      return k.toDataURL('image/png');
+    };
+    const link=(rel,href)=>{const l=document.createElement('link');l.rel=rel;l.href=href;document.head.append(l)};
+    const url=location.href.split(/[?#]/)[0];
+    link('icon',icon(192));link('apple-touch-icon',icon(180));
+    link('manifest','data:application/manifest+json,'+encodeURIComponent(JSON.stringify({
+      name:'Forza 4',short_name:'Forza 4',lang:'it',id:url,start_url:url,scope:new URL('.',url).href,
+      display:'standalone',background_color:'#123c3a',theme_color:'#123c3a',
+      icons:[192,512].map(s=>({src:icon(s),sizes:s+'x'+s,type:'image/png',purpose:'any'}))})));
+  }catch(e){}
+})();
+reset(1);
+</script>
+</body>
+</html>
